@@ -1,7 +1,25 @@
 use std::env;
+use std::path::PathBuf;
+use std::fs::DirEntry;
 use std::io::{self, Write};
+use std::os::unix::fs::PermissionsExt;
 
 const SHELL_BUILTINS: [&str; 3] = ["exit", "echo", "type"];
+
+trait Entry {
+    fn is_executable(&self) -> bool;
+}
+impl Entry for DirEntry {
+    fn is_executable(self: &Self) -> bool {
+        match self.metadata() {
+            Ok(metadata) => {
+                let mode = metadata.permissions().mode();
+                mode & 0o111 != 0
+            }
+            Err(_) => false,
+        }
+    }
+}
 
 fn main() {
     loop {
@@ -18,9 +36,7 @@ fn main() {
             "exit" => break,
             "echo" => echo(args),
             "type" => r#type(args),
-            _ => {
-                eprintln!("{}: command not found", command)
-            }
+            _ => eprintln!("{}: command not found", command),
         }
     }
 }
@@ -39,19 +55,33 @@ fn echo(args: Vec<&str>) {
 }
 
 fn r#type(args: Vec<&str>) {
-    for item in args {
-        if SHELL_BUILTINS.contains(&item) {
-            println!("{item} is a shell builtin");
+    for command in args {
+        if SHELL_BUILTINS.contains(&command) {
+            println!("{command} is a shell builtin")
         } else {
-            println!("{item}: command not found");
+            match search_command_in_path(&command) {
+                Some(path) => println!("{command} is {}", path.display()),
+                None => eprintln!("{}: command not found", command),
+            }
         }
     }
 }
 
-fn get_dirs_from_path_env_var() {
+fn search_command_in_path(command: &str) -> Option<String> {
     let key = "PATH";
-    match env::var_os(key) {
-        Some(_dirs) => todo!(),
-        None => {}
+    if let Some(paths) = env::var_os(key) {
+        for path in env::split_paths(&paths) {
+            if let Ok(mut read_dir) = path.read_dir() {
+                if let Some(Ok(result)) = read_dir.find(|entry| match entry {
+                    Ok(entry) => entry.file_name() == command && entry.is_executable(),
+                    Err(_) => false,
+                }) {
+                    let path = result.path().display().to_string();
+                    return Some(path);
+                };
+            }
+        }
     }
+
+    None
 }
