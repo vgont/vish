@@ -1,5 +1,5 @@
 use std::env;
-use std::path::PathBuf;
+use std::process::Command;
 use std::fs::DirEntry;
 use std::io::{self, Write};
 use std::os::unix::fs::PermissionsExt;
@@ -36,7 +36,7 @@ fn main() {
             "exit" => break,
             "echo" => echo(args),
             "type" => r#type(args),
-            _ => eprintln!("{}: command not found", command),
+            _ => execute(command, args)
         }
     }
 }
@@ -60,7 +60,7 @@ fn r#type(args: Vec<&str>) {
             println!("{command} is a shell builtin")
         } else {
             match search_command_in_path(&command) {
-                Some(path) => println!("{command} is {}", path.display()),
+                Some(path) => println!("{command} is {}", path),
                 None => eprintln!("{}: command not found", command),
             }
         }
@@ -85,3 +85,16 @@ fn search_command_in_path(command: &str) -> Option<String> {
 
     None
 }
+
+fn execute(command: &str, args: Vec<&str>) {
+    let exec =Command::new(command)
+        .args(args)
+        .spawn();
+
+    if let Ok(mut child) = exec {
+        let _ = child.wait();
+    } else {
+        eprintln!("{}: command not found", command);
+    }
+}
+
